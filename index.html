@@ -341,8 +341,11 @@
       spain: { eur: 800 }
     };
 
-    const TRANSLATION_PLN = 250;
-    const ALAUTO_SERVICE_EUR = 500;
+    function getServiceFee(price) {
+      return price <= 10000 ? 500 : price <= 20000 ? 750 : price <= 30000 ? 1000 : null;
+    }
+    const EXPORT_DECLARATION_EUR = 60;
+    const TRANSIT_EUR = 90;
     const AUCTION_FEE_EUR = 650;
     const FALLBACK_NBP_RATE = 4.2693;
 
@@ -406,7 +409,7 @@
           <div>${label}</div>
           ${sublabel ? `<div class="small">${sublabel}</div>` : ''}
         </td>
-        <td>${fmtEur.format(value)} €</td>
+        <td>${value === null ? "Индивидуально" : fmtEur.format(value) + " €"}</td>
       </tr>`;
     }
 
@@ -453,16 +456,19 @@
       const deliveryConfig = deliveryByCountry[country] || {};
       const deliveryEur = typeof deliveryConfig.eur === 'number' ? deliveryConfig.eur : plnToEur(deliveryConfig.pln || 0, rate);
       const deliveryPln = typeof deliveryConfig.pln === 'number' ? deliveryConfig.pln : deliveryEur * rate;
-      const translationEur = plnToEur(TRANSLATION_PLN, rate);
-      const auctionEur = AUCTION_FEE_EUR;
-      const serviceEur = ALAUTO_SERVICE_EUR;
+        const auctionEur = AUCTION_FEE_EUR;
+      const serviceFee = getServiceFee(carPrice);
+      const individual = serviceFee === null;
+      const serviceEur = serviceFee ?? 0;
+      const declarationEur = exportType === 'yes' ? EXPORT_DECLARATION_EUR : 0;
+      const transitEur = exportType === 'yes' ? TRANSIT_EUR : 0;
 
       const exciseRate = exportType === 'yes' ? 0 : getExciseRate(fuelType, engineSize);
       const exciseEur = carPrice * exciseRate;
       const vatBaseEur = carPrice + auctionEur + exciseEur + deliveryEur + serviceEur;
       const vatEur = (priceType === 'net' && exportType !== 'yes') ? vatBaseEur * 0.23 : 0;
 
-      const totalEur = carPrice + auctionEur + exciseEur + vatEur + translationEur + deliveryEur + serviceEur;
+      const totalEur = carPrice + auctionEur + exciseEur + vatEur + deliveryEur + serviceEur + declarationEur + transitEur;
       const totalPln = totalEur * rate;
 
       els.breakdownBody.innerHTML = [
@@ -471,15 +477,17 @@
         renderRow('Акциз', exciseEur, exportType === 'yes' ? 'Экспорт: акциз не начисляется' : `${fmtPct.format(exciseRate * 100)}%`),
         renderRow('НДС', vatEur, priceType === 'net' ? (exportType === 'yes' ? 'Экспорт: НДС не начисляется' : '23% для цены нетто') : 'Для цены брутто не добавляется'),
         renderRow('Доставка в Варшаву', deliveryEur, `Расчёт примерный: ${fmtPln.format(deliveryPln)} PLN. Стоимость может отличаться в большую или меньшую сторону.`),
-        renderRow('Перевод документов', translationEur, `${fmtPln.format(TRANSLATION_PLN)} PLN`),
-        renderRow('Услуга ALAUTO.PL', serviceEur, '500 EUR (или в злотых по курсу Нацбанка Польши на день заключения договора)')
+        renderRow('Услуга ALAUTO.PL', serviceFee, individual ? 'Индивидуальные условия — обратитесь к менеджеру.' : 'Или в злотых по курсу Нацбанка Польши на день заключения договора.'),
+        ...(exportType === 'yes' ? [renderRow('Экспортная декларация', declarationEur), renderRow('Транзитные номера и страховка', transitEur)] : [])
       ].join('');
 
-      els.totalEur.textContent = `${fmtEur.format(totalEur)} €`;
-      els.totalPln.textContent = `${fmtPln.format(totalPln)} zł`;
-      els.taxNote.innerHTML = priceType === 'net'
+      els.totalEur.textContent = individual ? `от ${fmtEur.format(totalEur)} €` : `${fmtEur.format(totalEur)} €`;
+      els.totalPln.textContent = individual ? `от ${fmtPln.format(totalPln)} zł` : `${fmtPln.format(totalPln)} zł`;
+      els.taxNote.innerHTML = priceType === 'net' && exportType !== 'yes'
         ? `При покупке по <strong>нетто-цене</strong> VAT 23% добавляется ко всем расходам, в том числе к: цене автомобиля, аукционной комиссии, акцизному сбору, стоимости доставки и стоимости услуги ALAUTO.PL. <br><br>Курс пересчёта: <strong>1 EUR = ${rate.toFixed(4)} PLN</strong>.`
         : `Курс пересчёта: <strong>1 EUR = ${rate.toFixed(4)} PLN</strong>. Финальная сумма в PLN рассчитана по актуальному курсу NBP.`;
+      if (individual) els.taxNote.innerHTML += '<br><br><strong>Итог без услуги ALAUTO.PL и возможного НДС на неё.</strong> Для точного расчёта: <a href="https://t.me/alauto_pl">@alauto_pl</a>.';
+      if (exportType === 'yes') els.taxNote.innerHTML += '<br>При экспорте калькулятор не начисляет акциз и НДС.';
     }
 
     async function recalcWithRate(force = true) {
